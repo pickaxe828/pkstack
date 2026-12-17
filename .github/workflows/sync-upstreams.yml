@@ -1,0 +1,83 @@
+name: Sync upstream skills
+
+on:
+  schedule:
+    # Weekly on Monday at 09:00 UTC
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Optional upstream source to update (e.g. t3dotgg/tstack). Leave empty for all."
+        required: false
+        type: string
+      prune:
+        description: "Remove vendored skills deleted upstream"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstreams
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      DISABLE_TELEMETRY: "1"
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Restore locked upstream skills into staging dir
+        run: bunx skills install --no-frozen-lockfile
+
+      - name: Check for upstream updates
+        id: check
+        continue-on-error: true
+        run: |
+          {
+            echo "output<<EOF"
+            bunx skills check || true
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update upstream skills
+        run: |
+          args=(update -p -y)
+          if [ -n "${{ inputs.source }}" ]; then
+            args+=(--source "${{ inputs.source }}")
+          fi
+          if [ "${{ inputs.prune }}" = "true" ]; then
+            args+=(--prune)
+          fi
+          bunx skills "${args[@]}"
+
+      - name: Mirror upstream skills and regenerate licenses
+        run: bun scripts/sync.ts
+
+      - name: Verify skills discovery
+        run: bunx skills add . --list
+
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore(skills): sync upstream skills"
+          branch: sync/upstreams
+          delete-branch: true
+          title: "chore(skills): sync upstream skills"
+          body: |
+            Automated sync of vendored upstream skills tracked in `skills-lock.json` and `THIRD_PARTY_LICENSES.md`.
+
+            ### Upstream check summary
+            ```text
+            ${{ steps.check.outputs.output }}
+            ```

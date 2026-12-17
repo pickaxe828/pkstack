@@ -18,7 +18,7 @@ Read these inputs from the arguments, using the defaults for any left out:
 
 ## Dependencies
 
-This skill calls `tdd` from [mattpocock/skills](https://github.com/mattpocock/skills), `council` from [t3dotgg/tstack](https://github.com/t3dotgg/tstack), and `proof` from pkstack. Before step 1, check that all three are in your available skills. If any is missing, stop and tell the user which one, and that pkstack's `install.sh` installs it. Do not imitate a missing skill from memory.
+This skill calls `tdd`, `council`, and `proof` (all bundled in pkstack). Before step 1, check that all three are in your available skills. If any is missing, stop and tell the user which one, and that `bunx skills add pickaxe828/pkstack` installs all of them. Do not imitate a missing skill from memory.
 
 ## Boundaries
 

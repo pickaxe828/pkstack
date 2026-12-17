@@ -1,0 +1,7 @@
+# Provenance for owned skills that were adapted from or desynced from an upstream repo.
+# Actively synced upstream skills are tracked automatically in skills-lock.json.
+
+[skills.proof]
+source = "t3dotgg/tstack"
+status = "adapted"
+note = "Adapted from the Proof section of skills/full-send/SKILL.md"

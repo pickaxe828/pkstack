@@ -1,0 +1,31 @@
+name: Verify skills and licenses
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      DISABLE_TELEMETRY: "1"
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Restore locked upstream skills
+        run: bunx skills install --frozen-lockfile
+
+      - name: Verify upstream mirror and THIRD_PARTY_LICENSES.md
+        run: bun scripts/sync.ts --check
+
+      - name: Verify skills discovery
+        run: bunx skills add . --list

@@ -24,7 +24,7 @@ This skill calls `tdd`, `council`, and `proof` (all bundled in pkstack). Before 
 
 - Work in the current worktree on its own branch. Never push to, merge into, or rebase the default branch.
 - Never merge the PR. Leave merging to the user.
-- If a requested model is unavailable, say so and ask. Do not substitute another model.
+- If a default or requested model is unavailable in the active harness, substitute the closest available model from the same vendor (or another available vendor to keep council members diverse) and note the substitution in the report.
 
 ## Steps
 

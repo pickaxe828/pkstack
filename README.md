@@ -80,6 +80,14 @@ bun scripts/sync.ts
 bunx skills init skills/<name>
 ```
 
+### Override an upstream skill (without desyncing)
+
+For small additive tweaks (such as cross-harness portability instructions) while continuing to receive automated upstream updates:
+
+1. Create `overrides/<name>.append.md` with the Markdown section to append to `SKILL.md`.
+2. Run `bun scripts/sync.ts` — it mirrors the upstream skill into `skills/upstream/<name>/` and appends the override to `SKILL.md`.
+3. `bun scripts/sync.ts --check` verifies both the mirrored files and that no orphan override files exist.
+
 ### Desync (fork) an upstream skill
 
 If you want to customize a vendored skill and stop syncing it from upstream:

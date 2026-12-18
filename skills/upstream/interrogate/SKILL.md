@@ -29,3 +29,9 @@ Skip arena Phases C, D, and E. Adversaries find different failures, so the verdi
 - **Intent**: the restatement.
 - **Findings**: for each verified finding, the command, its output, how it breaks the intent, and the adversaries that found it. Say "no verified findings" when none survive.
 - **Dropped**: for each adversary, the count of dropped findings and why.
+
+## pkstack portability override
+
+When running outside Cursor (for example in T3 Code, Claude Code, Codex, or Antigravity):
+
+- Follow the `arena` portability override for model selection and parallel spawning: pick 2–3 distinct available models from the active harness (`orchestrator_capabilities` in T3 Code) instead of `~/.cursor/rules/pstack-models.mdc`, and spawn adversaries in parallel via `delegate_task` (with `isolation: "worktree"` when testing against the repo, copying any uncommitted diff into each worktree) or the harness's native subagent tool.

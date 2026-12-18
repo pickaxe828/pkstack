@@ -18,6 +18,8 @@ const LOCK_PATH = join(ROOT, "skills-lock.json");
 const ORIGINS_PATH = join(ROOT, "origins.toml");
 const STAGING_DIR = join(ROOT, ".agents", "skills");
 const UPSTREAM_DIR = join(ROOT, "skills", "upstream");
+const OVERRIDES_DIR = join(ROOT, "overrides");
+const OVERRIDE_SUFFIX = ".append.md";
 const LICENSES_PATH = join(ROOT, "THIRD_PARTY_LICENSES.md");
 
 const args = new Set(process.argv.slice(2));
@@ -98,20 +100,63 @@ function collectFiles(dir: string, base = dir): Map<string, Buffer> {
   return result;
 }
 
-function dirsEqual(a: string, b: string): boolean {
-  const filesA = collectFiles(a);
-  const filesB = collectFiles(b);
-  if (filesA.size !== filesB.size) return false;
-  for (const [path, bufA] of filesA) {
-    const bufB = filesB.get(path);
+function mapsEqual(a: Map<string, Buffer>, b: Map<string, Buffer>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [path, bufA] of a) {
+    const bufB = b.get(path);
     if (!bufB || !bufA.equals(bufB)) return false;
   }
   return true;
 }
 
+function listOverrideNames(): string[] {
+  if (!existsSync(OVERRIDES_DIR)) return [];
+  return readdirSync(OVERRIDES_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(OVERRIDE_SUFFIX))
+    .map((entry) => entry.name.slice(0, -OVERRIDE_SUFFIX.length))
+    .sort();
+}
+
+function readOverride(skillName: string): string | undefined {
+  const overridePath = join(OVERRIDES_DIR, `${skillName}${OVERRIDE_SUFFIX}`);
+  if (!existsSync(overridePath)) return undefined;
+  const content = readFileSync(overridePath, "utf8").trim();
+  return content.length > 0 ? content : undefined;
+}
+
+function mergeOverride(skillMd: string, overrideText: string): string {
+  return `${skillMd.trimEnd()}\n\n${overrideText.trim()}\n`;
+}
+
+function collectExpectedFiles(stagedDir: string, skillName: string): Map<string, Buffer> {
+  const files = collectFiles(stagedDir);
+  const overrideText = readOverride(skillName);
+  if (overrideText) {
+    const skillMd = files.get("SKILL.md");
+    if (!skillMd) {
+      throw new Error(`Cannot apply override for ${skillName}: missing SKILL.md in ${stagedDir}`);
+    }
+    files.set("SKILL.md", Buffer.from(mergeOverride(skillMd.toString("utf8"), overrideText), "utf8"));
+  }
+  return files;
+}
+
 function syncUpstreamMirror(lock: SkillsLock): boolean {
   const lockedNames = Object.keys(lock.skills).sort();
+  const overrideNames = listOverrideNames();
   let stale = false;
+
+  for (const name of overrideNames) {
+    if (!lock.skills[name]) {
+      const msg = `Orphan override overrides/${name}${OVERRIDE_SUFFIX}: skill "${name}" is not in skills-lock.json.`;
+      if (checkOnly) {
+        console.error(msg);
+        stale = true;
+      } else {
+        throw new Error(msg);
+      }
+    }
+  }
 
   if (checkOnly) {
     const existing = existsSync(UPSTREAM_DIR)
@@ -128,8 +173,8 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
     for (const name of lockedNames) {
       const staged = join(STAGING_DIR, name);
       const mirrored = join(UPSTREAM_DIR, name);
-      if (existsSync(staged) && !dirsEqual(staged, mirrored)) {
-        console.error(`skills/upstream/${name} differs from .agents/skills/${name}. Run: bun scripts/sync.ts`);
+      if (existsSync(staged) && !mapsEqual(collectExpectedFiles(staged, name), collectFiles(mirrored))) {
+        console.error(`skills/upstream/${name} differs from .agents/skills/${name} (with overrides). Run: bun scripts/sync.ts`);
         stale = true;
       }
     }
@@ -160,7 +205,7 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
     }
   }
 
-  // Mirror each locked skill cleanly
+  // Mirror each locked skill cleanly and apply any append-only override
   for (const name of lockedNames) {
     const src = join(STAGING_DIR, name);
     const dest = join(UPSTREAM_DIR, name);
@@ -169,7 +214,17 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
       recursive: true,
       filter: (p) => !p.endsWith("/.DS_Store"),
     });
-    console.log(`mirrored skills/upstream/${name}`);
+    const overrideText = readOverride(name);
+    if (overrideText) {
+      const skillMdPath = join(dest, "SKILL.md");
+      if (!existsSync(skillMdPath)) {
+        throw new Error(`Cannot apply override for ${name}: missing ${skillMdPath}`);
+      }
+      writeFileSync(skillMdPath, mergeOverride(readFileSync(skillMdPath, "utf8"), overrideText), "utf8");
+      console.log(`mirrored skills/upstream/${name} (+override)`);
+    } else {
+      console.log(`mirrored skills/upstream/${name}`);
+    }
   }
 
   return true;
@@ -400,6 +455,7 @@ async function generateLicensesMarkdown(lock: SkillsLock, originsFile: OriginsFi
       source: entry.source,
       commit: entry.commit,
       path: entry.skillPath,
+      note: readOverride(skill) ? "with local override" : undefined,
     });
   }
 

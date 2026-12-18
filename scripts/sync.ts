@@ -11,7 +11,7 @@
  */
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const LOCK_PATH = join(ROOT, "skills-lock.json");
@@ -44,16 +44,26 @@ interface OriginEntry {
   note?: string;
 }
 
+interface LicenseOverride {
+  spdx: string;
+  url?: string;
+  note?: string;
+  text?: string;
+}
+
 interface OriginsFile {
   skills?: Record<string, OriginEntry>;
+  licenses?: Record<string, LicenseOverride>;
 }
 
 interface LicenseInfo {
+  key: string;
+  heading: string;
   repo: string;
   spdxId: string;
-  name: string;
   htmlUrl?: string;
   text?: string;
+  note?: string;
 }
 
 function readLock(): SkillsLock {
@@ -63,12 +73,12 @@ function readLock(): SkillsLock {
   return JSON.parse(readFileSync(LOCK_PATH, "utf8")) as SkillsLock;
 }
 
-async function readOrigins(): Promise<Record<string, OriginEntry>> {
+async function readOriginsFile(): Promise<OriginsFile> {
   if (!existsSync(ORIGINS_PATH)) {
     return {};
   }
   const mod = (await import(ORIGINS_PATH)) as { default: OriginsFile };
-  return mod.default?.skills ?? {};
+  return mod.default ?? {};
 }
 
 function collectFiles(dir: string, base = dir): Map<string, Buffer> {
@@ -180,7 +190,7 @@ function getGitHubToken(): string | undefined {
   return undefined;
 }
 
-async function fetchGitHubLicense(repo: string, token?: string): Promise<LicenseInfo> {
+function githubHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "pkstack-license-generator",
@@ -188,38 +198,190 @@ async function fetchGitHubLicense(repo: string, token?: string): Promise<License
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-
-  const res = await fetch(`https://api.github.com/repos/${repo}/license`, { headers });
-  if (res.status === 404) {
-    console.warn(`warning: no LICENSE file found in https://github.com/${repo}`);
-    return { repo, spdxId: "UNKNOWN", name: "No LICENSE file found" };
-  }
-  if (!res.ok) {
-    throw new Error(`GitHub API error (${res.status}) fetching license for ${repo}: ${await res.text()}`);
-  }
-
-  const data = (await res.json()) as {
-    html_url?: string;
-    content?: string;
-    encoding?: string;
-    license?: { spdx_id?: string; name?: string };
-  };
-
-  const text =
-    data.content && data.encoding === "base64"
-      ? Buffer.from(data.content.replaceAll("\n", ""), "base64").toString("utf8").trim()
-      : undefined;
-
-  return {
-    repo,
-    spdxId: data.license?.spdx_id ?? "UNKNOWN",
-    name: data.license?.name ?? "Unknown",
-    htmlUrl: data.html_url,
-    text,
-  };
+  return headers;
 }
 
-async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string, OriginEntry>): Promise<string> {
+function detectSpdxFromText(text: string): string {
+  if (/MIT License/i.test(text) || /Permission is hereby granted, free of charge/i.test(text)) {
+    return "MIT";
+  }
+  if (/Apache License/i.test(text) && /Version 2\.0/i.test(text)) {
+    return "Apache-2.0";
+  }
+  if (/ISC License/i.test(text) || /Permission to use, copy, modify, and\/or distribute/i.test(text)) {
+    return "ISC";
+  }
+  if (/Redistribution and use in source and binary forms/i.test(text)) {
+    if (/Neither the name of/i.test(text)) return "BSD-3-Clause";
+    return "BSD-2-Clause";
+  }
+  if (/GNU GENERAL PUBLIC LICENSE/i.test(text)) {
+    if (/Version 3/i.test(text)) return "GPL-3.0";
+    if (/Version 2/i.test(text)) return "GPL-2.0";
+  }
+  if (/Mozilla Public License Version 2\.0/i.test(text)) {
+    return "MPL-2.0";
+  }
+  if (/This is free and unencumbered software released into the public domain/i.test(text)) {
+    return "Unlicense";
+  }
+  return "Custom";
+}
+
+function ancestorDirsShallowFirst(skillPath?: string): string[] {
+  if (!skillPath) return [];
+  const dir = dirname(skillPath).replaceAll("\\", "/");
+  if (!dir || dir === ".") return [];
+  const parts = dir.split("/").filter(Boolean);
+  const dirs: string[] = [];
+  for (let i = 1; i <= parts.length; i++) {
+    dirs.push(parts.slice(0, i).join("/"));
+  }
+  return dirs;
+}
+
+const LICENSE_FILE_RE = /^(licen[sc]e|copying)(\.(md|txt))?$/i;
+
+function createLicenseResolver(overrides: Record<string, LicenseOverride>, token?: string) {
+  const headers = githubHeaders(token);
+  const rootCache = new Map<string, LicenseInfo | null>();
+  const dirCache = new Map<string, LicenseInfo | null>();
+
+  async function fetchRootLicense(repo: string): Promise<LicenseInfo | null> {
+    if (rootCache.has(repo)) return rootCache.get(repo)!;
+
+    const res = await fetch(`https://api.github.com/repos/${repo}/license`, { headers });
+    if (res.status === 404) {
+      rootCache.set(repo, null);
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(`GitHub API error (${res.status}) fetching license for ${repo}: ${await res.text()}`);
+    }
+
+    const data = (await res.json()) as {
+      html_url?: string;
+      content?: string;
+      encoding?: string;
+      license?: { spdx_id?: string };
+    };
+
+    const text =
+      data.content && data.encoding === "base64"
+        ? Buffer.from(data.content.replaceAll("\n", ""), "base64").toString("utf8").trim()
+        : undefined;
+
+    const info: LicenseInfo = {
+      key: repo,
+      heading: repo,
+      repo,
+      spdxId: data.license?.spdx_id && data.license.spdx_id !== "NOASSERTION" ? data.license.spdx_id : (text ? detectSpdxFromText(text) : "UNKNOWN"),
+      htmlUrl: data.html_url,
+      text,
+    };
+    rootCache.set(repo, info);
+    return info;
+  }
+
+  async function fetchDirLicense(repo: string, dir: string): Promise<LicenseInfo | null> {
+    const cacheKey = `${repo}/${dir}`;
+    if (dirCache.has(cacheKey)) return dirCache.get(cacheKey)!;
+
+    const res = await fetch(`https://api.github.com/repos/${repo}/contents/${dir}`, { headers });
+    if (res.status === 404) {
+      dirCache.set(cacheKey, null);
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(`GitHub API error (${res.status}) listing ${repo}/${dir}: ${await res.text()}`);
+    }
+
+    const entries = (await res.json()) as Array<{ name: string; path: string; type: string }>;
+    const match = Array.isArray(entries)
+      ? entries.find((e) => e.type === "file" && LICENSE_FILE_RE.test(e.name))
+      : undefined;
+
+    if (!match) {
+      dirCache.set(cacheKey, null);
+      return null;
+    }
+
+    const fileRes = await fetch(`https://api.github.com/repos/${repo}/contents/${match.path}`, { headers });
+    if (!fileRes.ok) {
+      throw new Error(`GitHub API error (${fileRes.status}) fetching ${repo}/${match.path}: ${await fileRes.text()}`);
+    }
+    const fileData = (await fileRes.json()) as { html_url?: string; content?: string; encoding?: string };
+    const text =
+      fileData.content && fileData.encoding === "base64"
+        ? Buffer.from(fileData.content.replaceAll("\n", ""), "base64").toString("utf8").trim()
+        : undefined;
+
+    const info: LicenseInfo = {
+      key: cacheKey,
+      heading: `${repo} (${dir})`,
+      repo,
+      spdxId: text ? detectSpdxFromText(text) : "UNKNOWN",
+      htmlUrl: fileData.html_url,
+      text,
+    };
+    dirCache.set(cacheKey, info);
+    return info;
+  }
+
+  async function resolveLicense(repo: string, skillPath?: string): Promise<LicenseInfo> {
+    // 1. Check explicit overrides in origins.toml (specific subpath first, then repo)
+    const ancestors = ancestorDirsShallowFirst(skillPath);
+    for (const dir of [...ancestors].reverse()) {
+      const overrideKey = `${repo}/${dir}`;
+      if (overrides[overrideKey]) {
+        const o = overrides[overrideKey];
+        return {
+          key: overrideKey,
+          heading: `${repo} (${dir})`,
+          repo,
+          spdxId: o.spdx,
+          htmlUrl: o.url,
+          text: o.text,
+          note: o.note,
+        };
+      }
+    }
+    if (overrides[repo]) {
+      const o = overrides[repo];
+      return {
+        key: repo,
+        heading: repo,
+        repo,
+        spdxId: o.spdx,
+        htmlUrl: o.url,
+        text: o.text,
+        note: o.note,
+      };
+    }
+
+    // 2. Check repository root LICENSE via GitHub License API
+    const rootLicense = await fetchRootLicense(repo);
+    if (rootLicense) return rootLicense;
+
+    // 3. Monorepo fallback: check ancestor directories (shallowest first, e.g. `pstack/LICENSE`)
+    for (const dir of ancestors) {
+      const subLicense = await fetchDirLicense(repo, dir);
+      if (subLicense) return subLicense;
+    }
+
+    console.warn(`warning: no LICENSE file found in https://github.com/${repo}${skillPath ? ` (for ${skillPath})` : ""}`);
+    return {
+      key: repo,
+      heading: repo,
+      repo,
+      spdxId: "UNKNOWN",
+    };
+  }
+
+  return { resolveLicense };
+}
+
+async function generateLicensesMarkdown(lock: SkillsLock, originsFile: OriginsFile): Promise<string> {
   type Row = {
     skill: string;
     status: string;
@@ -230,7 +392,6 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
   };
 
   const rows: Row[] = [];
-  const githubRepos = new Set<string>();
 
   for (const [skill, entry] of Object.entries(lock.skills)) {
     rows.push({
@@ -240,12 +401,9 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
       commit: entry.commit,
       path: entry.skillPath,
     });
-    if (entry.sourceType === "github" && /^[^/]+\/[^/]+$/.test(entry.source)) {
-      githubRepos.add(entry.source);
-    }
   }
 
-  for (const [skill, entry] of Object.entries(origins)) {
+  for (const [skill, entry] of Object.entries(originsFile.skills ?? {})) {
     rows.push({
       skill,
       status: entry.status ?? "adapted",
@@ -253,17 +411,21 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
       commit: entry.commit,
       note: entry.note,
     });
-    if (/^[^/]+\/[^/]+$/.test(entry.source)) {
-      githubRepos.add(entry.source);
-    }
   }
 
   rows.sort((a, b) => a.skill.localeCompare(b.skill));
 
   const token = getGitHubToken();
-  const licenses = new Map<string, LicenseInfo>();
-  for (const repo of [...githubRepos].sort()) {
-    licenses.set(repo, await fetchGitHubLicense(repo, token));
+  const { resolveLicense } = createLicenseResolver(originsFile.licenses ?? {}, token);
+
+  const rowLicenses = new Map<string, LicenseInfo>();
+  const uniqueLicenses = new Map<string, LicenseInfo>();
+
+  for (const row of rows) {
+    if (!/^[^/]+\/[^/]+$/.test(row.source)) continue;
+    const lic = await resolveLicense(row.source, row.path);
+    rowLicenses.set(row.skill, lic);
+    uniqueLicenses.set(lic.key, lic);
   }
 
   const lines: string[] = [
@@ -276,7 +438,7 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
   ];
 
   for (const row of rows) {
-    const lic = licenses.get(row.source);
+    const lic = rowLicenses.get(row.skill);
     const repoLink = `[${row.source}](https://github.com/${row.source})`;
     const commitCell = row.commit
       ? `[\`${row.commit.slice(0, 7)}\`](https://github.com/${row.source}/commit/${row.commit})`
@@ -286,13 +448,15 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
     lines.push(`| \`${row.skill}\` | ${statusCell} | ${repoLink} | ${commitCell} | ${licenseCell} |`);
   }
 
-  for (const repo of [...licenses.keys()].sort()) {
-    const lic = licenses.get(repo)!;
-    lines.push("", `## ${repo}`, "");
+  for (const key of [...uniqueLicenses.keys()].sort()) {
+    const lic = uniqueLicenses.get(key)!;
+    lines.push("", `## ${lic.heading}`, "");
     if (lic.text) {
       lines.push("```text", lic.text, "```");
+    } else if (lic.note) {
+      lines.push(lic.note);
     } else {
-      lines.push(`No \`LICENSE\` file was detected at https://github.com/${repo}. Verify redistribution terms before publishing.`);
+      lines.push(`No \`LICENSE\` file was detected at https://github.com/${lic.repo}. Verify redistribution terms before publishing.`);
     }
   }
 
@@ -301,14 +465,14 @@ async function generateLicensesMarkdown(lock: SkillsLock, origins: Record<string
 }
 
 const lock = readLock();
-const origins = await readOrigins();
+const originsFile = await readOriginsFile();
 
 let ok = true;
 if (!licensesOnly) {
   ok = syncUpstreamMirror(lock) && ok;
 }
 
-const markdown = await generateLicensesMarkdown(lock, origins);
+const markdown = await generateLicensesMarkdown(lock, originsFile);
 if (checkOnly) {
   const current = existsSync(LICENSES_PATH) ? readFileSync(LICENSES_PATH, "utf8") : "";
   if (current !== markdown) {

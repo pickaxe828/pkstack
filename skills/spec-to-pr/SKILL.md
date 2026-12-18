@@ -1,6 +1,6 @@
 ---
 name: spec-to-pr
-description: Implement a spec issue test-first, iterate a cross-model review council to a target score, and open a draft PR with proof.
+description: Implement a spec issue test-first, iterate a cross-model review council to a target score, and open a PR with proof.
 disable-model-invocation: true
 argument-hint: "<issue> [council <score>] [members...]"
 ---
@@ -23,14 +23,14 @@ This skill calls `tdd`, `council`, and `proof` (all bundled in pkstack). Before 
 ## Boundaries
 
 - Work in the current worktree on its own branch. Never push to, merge into, or rebase the default branch.
-- The PR stays a draft. Never mark it ready or merge it.
+- Never merge the PR. Leave merging to the user.
 - If a requested model is unavailable, say so and ask. Do not substitute another model.
 
 ## Steps
 
 1. **Read the spec.** Read the issue and any linked sub-issues. When sub-issues block one another, implement them in dependency order. Otherwise implement the spec as one unit.
 2. **Build test-first.** Call the Skill tool with `tdd`. Run the typecheck and single test files as you go, and the full suite at the end. Hand work to helper subagents only when it is independent of what you are doing. Brief them with pointers (the issue, files, commits), not restated context.
-3. **Open the draft PR.** Commit, push the branch, and open a draft PR that closes the spec issue.
+3. **Open the PR.** Commit, push the branch, and open a PR that closes the spec issue.
 4. **Prove it.** Call the Skill tool with `proof`. The proof goes in the PR description.
 5. **Convene the council.** Call the Skill tool with `council` to review the PR. Name the council members, and set "satisfied" as every member scoring at least the bar in the same round. Brief the members with the issue, the PR, and the branch and its base. `council` runs the rounds and puts the score table in the PR description.
 6. **Within each round:** fix findings that hold up test-first, rerun the proof checks the fixes affect, and push before the next round. Any behavior change after the final round needs another round. If findings repeat across rounds or conflict with the spec, stop and ask the user instead of looping.

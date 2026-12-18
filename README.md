@@ -43,14 +43,12 @@ git clone https://github.com/pickaxe828/pkstack
 ### Owned (`skills/`)
 
 - [`proof`](skills/proof/SKILL.md) — gather observed evidence that a change works and report it in the PR. Triggers: "with proof", "with prove", "proof in PR".
-- [`spec-to-pr`](skills/spec-to-pr/SKILL.md) — user-invoked: implement a spec issue with TDD, run a review council to a target score, and open a draft PR with proof. Usage: `/spec-to-pr #4`. Uses `tdd`, `council`, and `proof` (all bundled in pkstack).
+- [`session-end`](skills/session-end/SKILL.md) — user-invoked (`/session-end`): survey worktrees, branches, stashes, PRs, and temp resources, flag anything needing attention, and clean up only what the current session created and no longer uses.
+- [`spec-to-pr`](skills/spec-to-pr/SKILL.md) — user-invoked (`/spec-to-pr #4`): implement a spec issue with TDD, run a review council to a target score, and open a PR with proof. Uses `tdd`, `council`, and `proof` (all bundled in pkstack).
 
 ### Vendored upstreams (`skills/upstream/`)
 
-Tracked in [`skills-lock.json`](skills-lock.json) and attributed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md):
-
-- [`council`](skills/upstream/council/SKILL.md) — from [t3dotgg/tstack](https://github.com/t3dotgg/tstack)
-- [`tdd`](skills/upstream/tdd/SKILL.md) — from [mattpocock/skills](https://github.com/mattpocock/skills)
+Curated upstream skills from [anthropics/skills](https://github.com/anthropics/skills), [cursor/plugins](https://github.com/cursor/plugins) (`pstack`), [mattpocock/skills](https://github.com/mattpocock/skills), and [t3dotgg/tstack](https://github.com/t3dotgg/tstack). See [`skills-lock.json`](skills-lock.json) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for the full list, pinned commits, and licenses.
 
 ## Maintaining this repo
 

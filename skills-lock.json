@@ -329,13 +329,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "setup-pstack": {
-      "commit": "21fd23b108e61ccfbc99f48a07a3168dbec8e052",
-      "computedHash": "1780e98d1f917edd1b09986432cdad9dc4538c548337ce8ee97246c994d9e3f1",
-      "skillPath": "pstack/skills/setup-pstack/SKILL.md",
-      "source": "cursor/plugins",
-      "sourceType": "github"
-    },
     "sharpen": {
       "commit": "21fd23b108e61ccfbc99f48a07a3168dbec8e052",
       "computedHash": "27a8957e6dbd9c1f50228592b1aa1ef5598aef14d4c2047213a740ecdbfc217f",

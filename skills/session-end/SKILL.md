@@ -1,12 +1,12 @@
 ---
 name: session-end
-description: End-of-session cleanup. Surveys every worktree, branch, stash, PR and temporary resource, flags anything that needs the user's attention (uncommitted work, unmerged branches, open PRs), then deletes only what THIS session created and no longer uses. Use when the user types /session-end or asks to clean up after a session.
+description: End-of-session cleanup. Surveys every worktree, branch, stash, PR and temporary resource, flags anything that needs the user's attention (uncommitted work, unmerged branches, open PRs), then deletes only what THIS session created and no longer uses. Use when the user types /session-end.
 disable-model-invocation: true
 ---
 
 # Session end
 
-Leave the machine and the remote as tidy as this session found them — plus the work it
+Leave the machine and the git remote (`origin`) as tidy as this session found them — plus the work it
 was asked to keep — without touching anything that belongs to someone or something else.
 
 Two failure modes matter, and they are not equal:
@@ -41,7 +41,7 @@ Run the survey read-only. Nothing is deleted in this step. For a git repository:
 ```bash
 git fetch origin --prune
 git worktree list
-for w in $(git worktree list --porcelain | awk '/^worktree /{print $2}'); do
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r w; do
   echo "== $w"; git -C "$w" status --short
 done
 git stash list

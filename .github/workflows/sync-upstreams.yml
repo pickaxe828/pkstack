@@ -43,6 +43,9 @@ jobs:
       - name: Check for upstream updates
         id: check
         continue-on-error: true
+        env:
+          # The output is embedded in the PR body, where ANSI codes show up as literal text.
+          NO_COLOR: "1"
         run: |
           {
             echo "output<<EOF"

@@ -4,7 +4,7 @@ Guidelines for agents working inside `pkstack`.
 
 ## Architecture & Intent
 
-- `pkstack` bundles owned skills (`skills/<name>/`) and curated upstream skills (`skills/upstream/<name>/`) so users can install the whole stack with `bunx skills add pickaxe828/pkstack`.
+- `pkstack` bundles owned skills (`skills/<name>/`) and curated upstream skills (`skills/upstream/<owner>/<name>/`, grouped by GitHub owner) so users can install the whole stack with `bunx skills add pickaxe828/pkstack`.
 - Upstream skills are managed directly by `bunx skills` (configured via `skills.config.yaml` and tracked in `skills-lock.json`).
 - Keep repo tooling minimal: rely on `bunx skills` for add/remove/check/update, and only maintain thin scripts (`scripts/sync.ts`) for gaps `bunx skills` does not cover (mirroring, append-only overrides, and license generation).
 

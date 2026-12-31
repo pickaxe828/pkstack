@@ -46,15 +46,15 @@ git clone https://github.com/pickaxe828/pkstack
 - [`session-end`](skills/session-end/SKILL.md) — user-invoked (`/session-end`): survey worktrees, branches, stashes, PRs, and temp resources, flag anything needing attention, and clean up only what the current session created and no longer uses.
 - [`spec-to-pr`](skills/spec-to-pr/SKILL.md) — user-invoked (`/spec-to-pr #4`): implement a spec issue with TDD, run a review council to a target score, and open a PR with proof. Uses `tdd`, `council`, and `proof` (all bundled in pkstack).
 
-### Vendored upstreams (`skills/upstream/`)
+### Vendored upstreams (`skills/upstream/<owner>/`)
 
-Curated upstream skills from [anthropics/skills](https://github.com/anthropics/skills), [cursor/plugins](https://github.com/cursor/plugins) (`pstack`), [mattpocock/skills](https://github.com/mattpocock/skills), and [t3dotgg/tstack](https://github.com/t3dotgg/tstack). See [`skills-lock.json`](skills-lock.json) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for the full list, pinned commits, and licenses.
+Curated upstream skills from [anthropics/skills](https://github.com/anthropics/skills), [cursor/plugins](https://github.com/cursor/plugins) (`pstack`), [mattpocock/skills](https://github.com/mattpocock/skills), and [t3dotgg/tstack](https://github.com/t3dotgg/tstack), grouped by the GitHub owner they came from (e.g. `skills/upstream/mattpocock/`). See [`skills-lock.json`](skills-lock.json) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for the full list, pinned commits, and licenses.
 
 ## Maintaining this repo
 
 ### Add an upstream skill
 
-[`skills.config.yaml`](skills.config.yaml) pins installs to `.agents/skills/` (gitignored) and tracks them in `skills-lock.json`. After adding or removing an upstream skill, run `bun scripts/sync.ts` to mirror it into `skills/upstream/` (where `bunx skills add pickaxe828/pkstack` discovers it) and update `THIRD_PARTY_LICENSES.md`:
+[`skills.config.yaml`](skills.config.yaml) pins installs to `.agents/skills/` (gitignored) and tracks them in `skills-lock.json`. After adding or removing an upstream skill, run `bun scripts/sync.ts` to mirror it into `skills/upstream/<owner>/` (where `bunx skills add pickaxe828/pkstack` discovers it) and update `THIRD_PARTY_LICENSES.md`:
 
 ```bash
 # Preview skills in an upstream repo
@@ -63,7 +63,7 @@ bunx skills add <owner/repo> --list
 # Add specific skills (or omit --skill to pick interactively)
 bunx skills add <owner/repo> --skill <name> -p -y
 
-# Mirror into skills/upstream/ and regenerate THIRD_PARTY_LICENSES.md
+# Mirror into skills/upstream/<owner>/ and regenerate THIRD_PARTY_LICENSES.md
 bun scripts/sync.ts
 ```
 
@@ -85,14 +85,14 @@ bunx skills init skills/<name>
 For small additive tweaks (such as cross-harness portability instructions) while continuing to receive automated upstream updates:
 
 1. Create `overrides/<name>.append.md` with the Markdown section to append to `SKILL.md`.
-2. Run `bun scripts/sync.ts` — it mirrors the upstream skill into `skills/upstream/<name>/` and appends the override to `SKILL.md`.
+2. Run `bun scripts/sync.ts` — it mirrors the upstream skill into `skills/upstream/<owner>/<name>/` and appends the override to `SKILL.md`.
 3. `bun scripts/sync.ts --check` verifies both the mirrored files and that no orphan override files exist.
 
 ### Desync (fork) an upstream skill
 
 If you want to customize a vendored skill and stop syncing it from upstream:
 
-1. Move `skills/upstream/<name>` to `skills/<name>`.
+1. Move `skills/upstream/<owner>/<name>` to `skills/<name>`.
 2. Untrack it: `bunx skills remove <name> -y`.
 3. Add `<name>` to `exclude` in `skills.config.yaml` and record its origin in [`origins.toml`](origins.toml).
 4. Regenerate licenses: `bun scripts/sync.ts`.

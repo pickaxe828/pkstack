@@ -41,7 +41,7 @@ for target in "${targets[@]}"; do
     install_skill "${skill%/}" "$target"
   done
   if [ -d "$here/skills/upstream" ]; then
-    for skill in "$here"/skills/upstream/*/; do
+    for skill in "$here"/skills/upstream/*/*/; do
       [ -f "${skill}SKILL.md" ] || continue
       install_skill "${skill%/}" "$target"
     done

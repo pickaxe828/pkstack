@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Sync vendored upstream skills from `.agents/skills/` into `skills/upstream/`
+ * Sync vendored upstream skills from `.agents/skills/` into `skills/upstream/<owner>/`
  * (so `bunx skills add pickaxe828/pkstack` discovers them) and generate
  * `THIRD_PARTY_LICENSES.md` from `skills-lock.json` + `origins.toml`.
  *
@@ -10,7 +10,7 @@
  *   bun scripts/sync.ts --check          # fail if mirror or THIRD_PARTY_LICENSES.md is stale
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -141,8 +141,25 @@ function collectExpectedFiles(stagedDir: string, skillName: string): Map<string,
   return files;
 }
 
+/** Path of a locked skill relative to `skills/upstream/`, grouped by GitHub owner: `<owner>/<name>`. */
+function mirrorPath(name: string, entry: LockEntry): string {
+  const owner = entry.source.match(/^([A-Za-z0-9_-]+)\/[^/]+$/)?.[1];
+  if (!owner) {
+    throw new Error(`Cannot group skill "${name}": source "${entry.source}" is not in <owner>/<repo> form.`);
+  }
+  return `${owner}/${name}`;
+}
+
+/** `<owner>/<name>` of everything in the mirror. Stray files and ungrouped skills show up as unexpected paths. */
+function listMirroredPaths(): string[] {
+  const paths = [...collectFiles(UPSTREAM_DIR).keys()].map((file) => file.split("/").slice(0, 2).join("/"));
+  return [...new Set(paths)].sort();
+}
+
 function syncUpstreamMirror(lock: SkillsLock): boolean {
   const lockedNames = Object.keys(lock.skills).sort();
+  const pathByName = new Map(lockedNames.map((name) => [name, mirrorPath(name, lock.skills[name])]));
+  const expectedPaths = [...pathByName.values()].sort();
   const overrideNames = listOverrideNames();
   let stale = false;
 
@@ -159,22 +176,20 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
   }
 
   if (checkOnly) {
-    const existing = existsSync(UPSTREAM_DIR)
-      ? readdirSync(UPSTREAM_DIR).filter((n) => statSync(join(UPSTREAM_DIR, n)).isDirectory()).sort()
-      : [];
+    const existing = listMirroredPaths();
 
-    if (JSON.stringify(existing) !== JSON.stringify(lockedNames)) {
+    if (JSON.stringify(existing) !== JSON.stringify(expectedPaths)) {
       console.error(
-        `skills/upstream/ does not match skills-lock.json.\n  expected: ${lockedNames.join(", ") || "(none)"}\n  found:    ${existing.join(", ") || "(none)"}`,
+        `skills/upstream/ does not match skills-lock.json.\n  expected: ${expectedPaths.join(", ") || "(none)"}\n  found:    ${existing.join(", ") || "(none)"}`,
       );
       stale = true;
     }
 
-    for (const name of lockedNames) {
+    for (const [name, path] of pathByName) {
       const staged = join(STAGING_DIR, name);
-      const mirrored = join(UPSTREAM_DIR, name);
+      const mirrored = join(UPSTREAM_DIR, path);
       if (existsSync(staged) && !mapsEqual(collectExpectedFiles(staged, name), collectFiles(mirrored))) {
-        console.error(`skills/upstream/${name} differs from .agents/skills/${name} (with overrides). Run: bun scripts/sync.ts`);
+        console.error(`skills/upstream/${path} differs from .agents/skills/${name} (with overrides). Run: bun scripts/sync.ts`);
         stale = true;
       }
     }
@@ -195,21 +210,16 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
     }
   }
 
-  mkdirSync(UPSTREAM_DIR, { recursive: true });
-
-  // Remove skills no longer in skills-lock.json
-  for (const entry of readdirSync(UPSTREAM_DIR)) {
-    if (!lock.skills[entry]) {
-      rmSync(join(UPSTREAM_DIR, entry), { recursive: true, force: true });
-      console.log(`removed  skills/upstream/${entry}`);
-    }
+  // Rebuild from scratch so nothing outside skills-lock.json survives
+  for (const path of listMirroredPaths()) {
+    if (!expectedPaths.includes(path)) console.log(`removed  skills/upstream/${path}`);
   }
+  rmSync(UPSTREAM_DIR, { recursive: true, force: true });
 
-  // Mirror each locked skill cleanly and apply any append-only override
-  for (const name of lockedNames) {
+  // Mirror each locked skill and apply any append-only override
+  for (const [name, path] of pathByName) {
     const src = join(STAGING_DIR, name);
-    const dest = join(UPSTREAM_DIR, name);
-    rmSync(dest, { recursive: true, force: true });
+    const dest = join(UPSTREAM_DIR, path);
     cpSync(src, dest, {
       recursive: true,
       filter: (p) => !p.endsWith("/.DS_Store"),
@@ -221,9 +231,9 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
         throw new Error(`Cannot apply override for ${name}: missing ${skillMdPath}`);
       }
       writeFileSync(skillMdPath, mergeOverride(readFileSync(skillMdPath, "utf8"), overrideText), "utf8");
-      console.log(`mirrored skills/upstream/${name} (+override)`);
+      console.log(`mirrored skills/upstream/${path} (+override)`);
     } else {
-      console.log(`mirrored skills/upstream/${name}`);
+      console.log(`mirrored skills/upstream/${path}`);
     }
   }
 

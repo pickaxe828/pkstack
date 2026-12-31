@@ -10,7 +10,7 @@
  *   bun scripts/sync.ts --check          # fail if mirror or THIRD_PARTY_LICENSES.md is stale
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -143,29 +143,17 @@ function collectExpectedFiles(stagedDir: string, skillName: string): Map<string,
 
 /** Path of a locked skill relative to `skills/upstream/`, grouped by GitHub owner: `<owner>/<name>`. */
 function mirrorPath(name: string, entry: LockEntry): string {
-  const owner = entry.source.match(/^([A-Za-z0-9-]+)\/[^/]+$/)?.[1];
+  const owner = entry.source.match(/^([A-Za-z0-9_-]+)\/[^/]+$/)?.[1];
   if (!owner) {
     throw new Error(`Cannot group skill "${name}": source "${entry.source}" is not in <owner>/<repo> form.`);
   }
   return `${owner}/${name}`;
 }
 
-function listDirs(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-}
-
-/** Skill dirs present in the mirror, relative to `skills/upstream/`. Ungrouped skills are listed as `<name>`. */
+/** `<owner>/<name>` of everything in the mirror. Stray files and ungrouped skills show up as unexpected paths. */
 function listMirroredPaths(): string[] {
-  return listDirs(UPSTREAM_DIR)
-    .flatMap((dir) =>
-      existsSync(join(UPSTREAM_DIR, dir, "SKILL.md"))
-        ? [dir]
-        : listDirs(join(UPSTREAM_DIR, dir)).map((name) => `${dir}/${name}`),
-    )
-    .sort();
+  const paths = [...collectFiles(UPSTREAM_DIR).keys()].map((file) => file.split("/").slice(0, 2).join("/"));
+  return [...new Set(paths)].sort();
 }
 
 function syncUpstreamMirror(lock: SkillsLock): boolean {
@@ -222,26 +210,16 @@ function syncUpstreamMirror(lock: SkillsLock): boolean {
     }
   }
 
-  mkdirSync(UPSTREAM_DIR, { recursive: true });
-
-  // Remove skills no longer in skills-lock.json (or mirrored under the wrong owner), then emptied owner dirs
+  // Rebuild from scratch so nothing outside skills-lock.json survives
   for (const path of listMirroredPaths()) {
-    if (!expectedPaths.includes(path)) {
-      rmSync(join(UPSTREAM_DIR, path), { recursive: true, force: true });
-      console.log(`removed  skills/upstream/${path}`);
-    }
+    if (!expectedPaths.includes(path)) console.log(`removed  skills/upstream/${path}`);
   }
-  for (const dir of listDirs(UPSTREAM_DIR)) {
-    if (readdirSync(join(UPSTREAM_DIR, dir)).every((file) => file === ".DS_Store")) {
-      rmSync(join(UPSTREAM_DIR, dir), { recursive: true, force: true });
-    }
-  }
+  rmSync(UPSTREAM_DIR, { recursive: true, force: true });
 
-  // Mirror each locked skill cleanly and apply any append-only override
+  // Mirror each locked skill and apply any append-only override
   for (const [name, path] of pathByName) {
     const src = join(STAGING_DIR, name);
     const dest = join(UPSTREAM_DIR, path);
-    rmSync(dest, { recursive: true, force: true });
     cpSync(src, dest, {
       recursive: true,
       filter: (p) => !p.endsWith("/.DS_Store"),
